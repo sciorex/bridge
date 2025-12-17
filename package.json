@@ -1,0 +1,121 @@
+{
+  "name": "sciorex-bridge",
+  "displayName": "Sciorex Bridge",
+  "description": "VS Code integration bridge for Sciorex - enables file operations and navigation via HTTP API",
+  "version": "0.1.0",
+  "publisher": "sciorex",
+  "author": {
+    "name": "Sciorex Team"
+  },
+  "license": "MIT",
+  "icon": "resources/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sciorex/bridge"
+  },
+  "bugs": {
+    "url": "https://github.com/sciorex/bridge/issues"
+  },
+  "homepage": "https://github.com/sciorex/bridge#readme",
+  "keywords": [
+    "sciorex",
+    "bridge",
+    "integration",
+    "http",
+    "api",
+    "file-navigation",
+    "editor-control",
+    "automation"
+  ],
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "sciorex.openFile",
+        "title": "Sciorex: Open File"
+      },
+      {
+        "command": "sciorex.openFileAtLine",
+        "title": "Sciorex: Open File at Line"
+      },
+      {
+        "command": "sciorex.revealInExplorer",
+        "title": "Sciorex: Reveal in Explorer"
+      },
+      {
+        "command": "sciorexBridge.restart",
+        "title": "Sciorex Bridge: Restart Server"
+      },
+      {
+        "command": "sciorexBridge.showStatus",
+        "title": "Sciorex Bridge: Show Status"
+      },
+      {
+        "command": "sciorexBridge.copyPort",
+        "title": "Sciorex Bridge: Copy Port"
+      }
+    ],
+    "configuration": {
+      "title": "Sciorex Bridge",
+      "properties": {
+        "sciorexBridge.port": {
+          "type": "number",
+          "default": 31415,
+          "minimum": 1024,
+          "maximum": 65535,
+          "description": "Port number for the bridge server. If unavailable, the extension will automatically try the next port."
+        },
+        "sciorexBridge.host": {
+          "type": "string",
+          "default": "127.0.0.1",
+          "description": "Host address for the server. Should remain localhost (127.0.0.1) for security."
+        },
+        "sciorexBridge.autoRestart": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically restart the bridge server if it crashes."
+        },
+        "sciorexBridge.maxRestartAttempts": {
+          "type": "number",
+          "default": 3,
+          "minimum": 0,
+          "maximum": 10,
+          "description": "Maximum number of restart attempts before giving up."
+        },
+        "sciorexBridge.restartDelay": {
+          "type": "number",
+          "default": 1000,
+          "minimum": 100,
+          "maximum": 10000,
+          "description": "Delay in milliseconds between restart attempts."
+        },
+        "sciorexBridge.showNotifications": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show notification messages for server status changes."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.config.js",
+    "watch": "node esbuild.config.js --watch",
+    "package": "npx @vscode/vsce package --no-dependencies -o ../../resources/extensions/sciorex-bridge.vsix"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^2.22.0",
+    "esbuild": "^0.19.0",
+    "typescript": "^5.3.0"
+  }
+}

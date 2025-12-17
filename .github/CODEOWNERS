@@ -1,0 +1,12 @@
+# Default owners for everything in the repo
+* @sciorex
+
+# Extension source code
+/src/ @sciorex
+
+# Documentation
+*.md @sciorex
+
+# Build and config
+package.json @sciorex
+tsconfig.json @sciorex

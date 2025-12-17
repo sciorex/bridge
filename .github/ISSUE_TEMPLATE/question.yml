@@ -1,0 +1,47 @@
+name: Question
+description: Ask a question about the extension
+title: "[Question]: "
+labels: ["question"]
+assignees: []
+
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Have a question about Sciorex Bridge? We're happy to help!
+
+        Before asking, please check:
+        - [README](https://github.com/sciorex/bridge#readme)
+        - [Documentation](https://docs.sciorex.com)
+        - [Existing issues](https://github.com/sciorex/bridge/issues)
+
+  - type: checkboxes
+    id: checked-docs
+    attributes:
+      label: Have you checked the documentation?
+      options:
+        - label: I have read the README and documentation
+          required: true
+
+  - type: textarea
+    id: question
+    attributes:
+      label: Your Question
+      description: What would you like to know?
+      placeholder: "How do I..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Any relevant context that might help us answer your question.
+      placeholder: "I'm trying to..."
+
+  - type: textarea
+    id: tried
+    attributes:
+      label: What have you tried?
+      description: What solutions or approaches have you already attempted?
+      placeholder: "I've tried..."

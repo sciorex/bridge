@@ -1,0 +1,370 @@
+import * as vscode from 'vscode';
+import { BridgeServer } from './server';
+
+let bridgeServer: BridgeServer | undefined;
+let outputChannel: vscode.OutputChannel;
+let statusBarItem: vscode.StatusBarItem;
+let restartAttempts = 0;
+let restartTimeout: NodeJS.Timeout | undefined;
+
+/**
+ * Configuration interface for Sciorex Bridge settings
+ */
+interface BridgeConfig {
+  port: number;
+  host: string;
+  autoRestart: boolean;
+  maxRestartAttempts: number;
+  restartDelay: number;
+  showNotifications: boolean;
+}
+
+/**
+ * Get current configuration from VS Code settings
+ */
+function getConfig(): BridgeConfig {
+  const config = vscode.workspace.getConfiguration('sciorexBridge');
+  return {
+    port: config.get<number>('port') ?? 31415,
+    host: config.get<string>('host') ?? '127.0.0.1',
+    autoRestart: config.get<boolean>('autoRestart') ?? true,
+    maxRestartAttempts: config.get<number>('maxRestartAttempts') ?? 3,
+    restartDelay: config.get<number>('restartDelay') ?? 1000,
+    showNotifications: config.get<boolean>('showNotifications') ?? true,
+  };
+}
+
+/**
+ * Show notification if enabled in settings
+ */
+function showNotification(
+  message: string,
+  type: 'info' | 'warning' | 'error' = 'info'
+): void {
+  const config = getConfig();
+  if (!config.showNotifications) {
+    return;
+  }
+
+  switch (type) {
+    case 'info':
+      vscode.window.showInformationMessage(message);
+      break;
+    case 'warning':
+      vscode.window.showWarningMessage(message);
+      break;
+    case 'error':
+      vscode.window.showErrorMessage(message);
+      break;
+  }
+}
+
+/**
+ * Update status bar item
+ */
+function updateStatusBar(status: 'connected' | 'disconnected' | 'restarting'): void {
+  if (!statusBarItem) {
+    return;
+  }
+
+  const port = bridgeServer?.getPort();
+  switch (status) {
+    case 'connected':
+      statusBarItem.text = `$(radio-tower) Sciorex: ${port}`;
+      statusBarItem.tooltip = `Sciorex Bridge connected on port ${port}\nClick for options`;
+      statusBarItem.backgroundColor = undefined;
+      break;
+    case 'restarting':
+      statusBarItem.text = `$(sync~spin) Sciorex: Restarting...`;
+      statusBarItem.tooltip = 'Sciorex Bridge is restarting';
+      statusBarItem.backgroundColor = new vscode.ThemeColor(
+        'statusBarItem.warningBackground'
+      );
+      break;
+    case 'disconnected':
+      statusBarItem.text = `$(debug-disconnect) Sciorex: Disconnected`;
+      statusBarItem.tooltip = 'Sciorex Bridge disconnected\nClick to restart';
+      statusBarItem.backgroundColor = new vscode.ThemeColor(
+        'statusBarItem.errorBackground'
+      );
+      break;
+  }
+  statusBarItem.show();
+}
+
+/**
+ * Start the bridge server with current configuration
+ */
+async function startServer(): Promise<void> {
+  const config = getConfig();
+  outputChannel.appendLine('[Sciorex Bridge] Starting server...');
+
+  try {
+    bridgeServer = new BridgeServer(config.port, config.host, outputChannel);
+
+    // Set up crash/error handler
+    bridgeServer.on('error', (error) => {
+      handleServerError(error);
+    });
+
+    const actualPort = await bridgeServer.start();
+    restartAttempts = 0; // Reset restart counter on successful start
+
+    outputChannel.appendLine(`[Sciorex Bridge] Server started on port ${actualPort}`);
+    updateStatusBar('connected');
+
+    showNotification(`Sciorex Bridge active on port ${actualPort}`);
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    outputChannel.appendLine(`[Sciorex Bridge] Failed to start server: ${errorMessage}`);
+    updateStatusBar('disconnected');
+    showNotification(`Sciorex Bridge failed to start: ${errorMessage}`, 'error');
+  }
+}
+
+/**
+ * Stop the bridge server
+ */
+function stopServer(): void {
+  if (restartTimeout) {
+    clearTimeout(restartTimeout);
+    restartTimeout = undefined;
+  }
+
+  if (bridgeServer) {
+    bridgeServer.stop();
+    bridgeServer = undefined;
+    outputChannel.appendLine('[Sciorex Bridge] Server stopped');
+    updateStatusBar('disconnected');
+  }
+}
+
+/**
+ * Handle server errors and attempt restart if configured
+ */
+function handleServerError(error: Error): void {
+  outputChannel.appendLine(`[Sciorex Bridge] Server error: ${error.message}`);
+
+  const config = getConfig();
+
+  if (!config.autoRestart) {
+    outputChannel.appendLine('[Sciorex Bridge] Auto-restart is disabled');
+    updateStatusBar('disconnected');
+    showNotification('Sciorex Bridge crashed. Auto-restart is disabled.', 'error');
+    return;
+  }
+
+  if (restartAttempts >= config.maxRestartAttempts) {
+    outputChannel.appendLine(
+      `[Sciorex Bridge] Max restart attempts (${config.maxRestartAttempts}) reached`
+    );
+    updateStatusBar('disconnected');
+    showNotification(
+      `Sciorex Bridge crashed. Max restart attempts exceeded. Use "Restart Server" command to try again.`,
+      'error'
+    );
+    return;
+  }
+
+  restartAttempts++;
+  updateStatusBar('restarting');
+  outputChannel.appendLine(
+    `[Sciorex Bridge] Attempting restart ${restartAttempts}/${config.maxRestartAttempts} in ${config.restartDelay}ms...`
+  );
+
+  restartTimeout = setTimeout(async () => {
+    try {
+      stopServer();
+      await startServer();
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : String(err);
+      outputChannel.appendLine(`[Sciorex Bridge] Restart failed: ${errorMessage}`);
+    }
+  }, config.restartDelay);
+}
+
+/**
+ * Restart the bridge server manually
+ */
+async function restartServer(): Promise<void> {
+  outputChannel.appendLine('[Sciorex Bridge] Manual restart requested');
+  restartAttempts = 0; // Reset counter for manual restart
+  stopServer();
+  await startServer();
+}
+
+/**
+ * Show current server status and configuration
+ */
+function showStatus(): void {
+  const config = getConfig();
+  const isRunning = bridgeServer !== undefined;
+  const port = bridgeServer?.getPort() ?? 'N/A';
+
+  const statusMessage = `
+Sciorex Bridge Status
+═══════════════════════
+
+Server: ${isRunning ? '✓ Running' : '✗ Stopped'}
+Port: ${port}
+Host: ${config.host}
+
+Configuration:
+• Auto-restart: ${config.autoRestart ? 'Enabled' : 'Disabled'}
+• Max restart attempts: ${config.maxRestartAttempts}
+• Restart delay: ${config.restartDelay}ms
+• Show notifications: ${config.showNotifications ? 'Yes' : 'No'}
+
+Restart attempts: ${restartAttempts}/${config.maxRestartAttempts}
+  `.trim();
+
+  vscode.window.showInformationMessage(
+    statusMessage,
+    { modal: true },
+    'Copy Port',
+    'Restart Server'
+  ).then((action) => {
+    if (action === 'Copy Port') {
+      copyPortToClipboard();
+    } else if (action === 'Restart Server') {
+      restartServer();
+    }
+  });
+
+  outputChannel.appendLine('[Sciorex Bridge] Status displayed');
+}
+
+/**
+ * Copy current port to clipboard
+ */
+async function copyPortToClipboard(): Promise<void> {
+  const port = bridgeServer?.getPort();
+  if (port) {
+    await vscode.env.clipboard.writeText(String(port));
+    showNotification(`Port ${port} copied to clipboard`);
+    outputChannel.appendLine(`[Sciorex Bridge] Port ${port} copied to clipboard`);
+  } else {
+    showNotification('Server is not running', 'warning');
+  }
+}
+
+/**
+ * Extension activation
+ */
+export async function activate(context: vscode.ExtensionContext): Promise<void> {
+  // Create output channel for logging
+  outputChannel = vscode.window.createOutputChannel('Sciorex Bridge');
+  context.subscriptions.push(outputChannel);
+
+  // Create status bar item
+  statusBarItem = vscode.window.createStatusBarItem(
+    vscode.StatusBarAlignment.Right,
+    100
+  );
+  statusBarItem.command = 'sciorexBridge.showStatus';
+  context.subscriptions.push(statusBarItem);
+
+  outputChannel.appendLine('[Sciorex Bridge] Extension activating...');
+
+  // Start the bridge server
+  await startServer();
+
+  // Register Sciorex commands (for API compatibility)
+  context.subscriptions.push(
+    vscode.commands.registerCommand(
+      'sciorex.openFile',
+      async (filePath: string, options?: { line?: number; column?: number }) => {
+        try {
+          const uri = vscode.Uri.file(filePath);
+          const doc = await vscode.workspace.openTextDocument(uri);
+          const editor = await vscode.window.showTextDocument(doc, { preview: false });
+
+          if (options?.line !== undefined && options.line > 0) {
+            const line = options.line - 1;
+            const column = (options.column ?? 1) - 1;
+            const position = new vscode.Position(line, column);
+            editor.selection = new vscode.Selection(position, position);
+            editor.revealRange(editor.selection, vscode.TextEditorRevealType.InCenter);
+          }
+        } catch (error) {
+          const errorMessage = error instanceof Error ? error.message : String(error);
+          vscode.window.showErrorMessage(`Failed to open file: ${errorMessage}`);
+        }
+      }
+    )
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand(
+      'sciorex.openFileAtLine',
+      async (filePath: string, line: number, column?: number) => {
+        await vscode.commands.executeCommand('sciorex.openFile', filePath, {
+          line,
+          column,
+        });
+      }
+    )
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand(
+      'sciorex.revealInExplorer',
+      async (filePath: string) => {
+        try {
+          const uri = vscode.Uri.file(filePath);
+          await vscode.commands.executeCommand('revealInExplorer', uri);
+        } catch (error) {
+          const errorMessage = error instanceof Error ? error.message : String(error);
+          vscode.window.showErrorMessage(`Failed to reveal file: ${errorMessage}`);
+        }
+      }
+    )
+  );
+
+  // Register command to get server status (for API compatibility)
+  context.subscriptions.push(
+    vscode.commands.registerCommand('sciorex.getServerPort', () => {
+      return bridgeServer?.getPort() ?? null;
+    })
+  );
+
+  // Register new bridge commands
+  context.subscriptions.push(
+    vscode.commands.registerCommand('sciorexBridge.restart', restartServer)
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('sciorexBridge.showStatus', showStatus)
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('sciorexBridge.copyPort', copyPortToClipboard)
+  );
+
+  // Watch for configuration changes
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration('sciorexBridge')) {
+        outputChannel.appendLine('[Sciorex Bridge] Configuration changed, restarting...');
+        restartServer();
+      }
+    })
+  );
+
+  outputChannel.appendLine('[Sciorex Bridge] Extension activated');
+}
+
+/**
+ * Extension deactivation
+ */
+export function deactivate(): void {
+  outputChannel?.appendLine('[Sciorex Bridge] Extension deactivating...');
+
+  stopServer();
+
+  if (statusBarItem) {
+    statusBarItem.dispose();
+  }
+
+  outputChannel?.appendLine('[Sciorex Bridge] Extension deactivated');
+}

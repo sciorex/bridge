@@ -1,0 +1,64 @@
+# Source files
+src/**
+tsconfig.json
+esbuild.config.js
+
+# Build artifacts
+*.vsix
+
+# Dependencies (bundled with esbuild)
+node_modules/**
+
+# Development files
+.vscode/**
+.vscode-test/**
+.gitignore
+.eslintrc.json
+.prettierrc
+
+# Documentation (keep README and CHANGELOG)
+# README.md - keep
+# CHANGELOG.md - keep
+# LICENSE - keep
+
+# Test files
+test/**
+tests/**
+**/*.test.ts
+**/*.spec.ts
+
+# Build scripts
+scripts/**
+.github/**
+
+# Misc
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.env
+.env.local
+
+# Editor files
+*.swp
+*.swo
+*~
+.idea/**
+*.sublime-*
+
+# CI/CD
+.gitlab-ci.yml
+.travis.yml
+circle.yml
+appveyor.yml
+
+# Coverage
+coverage/**
+.nyc_output/**
+
+# Temp files
+tmp/**
+temp/**
+*.tmp
