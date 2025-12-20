@@ -35,6 +35,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CORS headers configured for local origins only
 - All file operations respect VS Code workspace permissions
 
+## [0.2.2] - 2025-12-20
+
+### Added
+- **Port Inheritance**: Secondary bridges automatically claim the default port (31415) when it becomes available
+  - Periodic health checks every 15 seconds detect when primary bridge dies
+  - Seamless migration with automatic registry update
+  - Notification when a bridge claims the primary port
+- Build step now included in `npm run package` script
+
+## [0.2.1] - 2025-12-20
+
+### Fixed
+- Minor stability improvements for multi-instance support
+
 ## [0.2.0] - 2025-12-20
 
 ### Added

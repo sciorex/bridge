@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import * as http from 'http';
 import { BridgeServer } from './server';
 import { BridgeRegistryManager } from './registry';
 
@@ -8,6 +9,10 @@ let statusBarItem: vscode.StatusBarItem;
 let restartAttempts = 0;
 let restartTimeout: NodeJS.Timeout | undefined;
 let registryManager: BridgeRegistryManager | undefined;
+let portInheritanceInterval: NodeJS.Timeout | undefined;
+
+const DEFAULT_BRIDGE_PORT = 31415;
+const PORT_CHECK_INTERVAL_MS = 15000; // Check every 15 seconds
 
 /**
  * Configuration interface for Sciorex Bridge settings
@@ -130,6 +135,11 @@ async function startServer(): Promise<void> {
     outputChannel.appendLine(`[Sciorex Bridge] Registered in shared registry`);
     updateStatusBar('connected');
 
+    // Start port inheritance checker if not on default port
+    if (actualPort !== DEFAULT_BRIDGE_PORT) {
+      startPortInheritanceChecker();
+    }
+
     showNotification(`Sciorex Bridge active on port ${actualPort}`);
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
@@ -147,6 +157,9 @@ function stopServer(): void {
     clearTimeout(restartTimeout);
     restartTimeout = undefined;
   }
+
+  // Stop port inheritance checker
+  stopPortInheritanceChecker();
 
   // Unregister from the shared registry first
   if (registryManager) {
@@ -214,6 +227,143 @@ async function restartServer(): Promise<void> {
   restartAttempts = 0; // Reset counter for manual restart
   stopServer();
   await startServer();
+}
+
+/**
+ * Check if the default port is available for inheritance
+ * Uses http module since fetch may not be available in VS Code extension host
+ */
+async function isDefaultPortAvailable(): Promise<boolean> {
+  const currentPort = bridgeServer?.getPort();
+  if (!currentPort || currentPort === DEFAULT_BRIDGE_PORT) {
+    // Already on default port or no server running
+    return false;
+  }
+
+  return new Promise((resolve) => {
+    const req = http.request(
+      {
+        hostname: '127.0.0.1',
+        port: DEFAULT_BRIDGE_PORT,
+        path: '/health',
+        method: 'GET',
+        timeout: 500,
+      },
+      (res) => {
+        // Got a response - port is in use by another bridge
+        res.resume(); // Consume response to free up memory
+        resolve(false);
+      }
+    );
+
+    req.on('error', () => {
+      // Connection failed - port is available
+      resolve(true);
+    });
+
+    req.on('timeout', () => {
+      req.destroy();
+      // Timeout likely means port is available or unresponsive
+      resolve(true);
+    });
+
+    req.end();
+  });
+}
+
+/**
+ * Attempt to migrate to the default port if available
+ * This enables "port inheritance" - when the primary bridge dies,
+ * a secondary bridge can claim the default port.
+ */
+async function attemptPortInheritance(): Promise<void> {
+  if (!bridgeServer || bridgeServer.getPort() === DEFAULT_BRIDGE_PORT) {
+    return;
+  }
+
+  try {
+    outputChannel.appendLine(`[Sciorex Bridge] Checking if default port ${DEFAULT_BRIDGE_PORT} is available...`);
+    const available = await isDefaultPortAvailable();
+    outputChannel.appendLine(`[Sciorex Bridge] Default port available: ${available}`);
+
+    if (!available) {
+      return;
+    }
+
+    const oldPort = bridgeServer.getPort();
+    outputChannel.appendLine(
+      `[Sciorex Bridge] Default port ${DEFAULT_BRIDGE_PORT} is available, migrating from port ${oldPort}...`
+    );
+
+    // Stop current server and unregister
+    if (registryManager) {
+      registryManager.unregister();
+    }
+    bridgeServer.stop();
+    bridgeServer = undefined;
+
+    // Start on the default port
+    const config = getConfig();
+    registryManager = registryManager || new BridgeRegistryManager();
+    bridgeServer = new BridgeServer(DEFAULT_BRIDGE_PORT, config.host, outputChannel, registryManager);
+
+    bridgeServer.on('error', (error) => {
+      handleServerError(error);
+    });
+
+    const actualPort = await bridgeServer.start();
+
+    // Register in the shared registry
+    const workspaceFolders = vscode.workspace.workspaceFolders?.map((f) => f.uri.fsPath) || [];
+    registryManager.register(
+      actualPort,
+      config.host,
+      vscode.workspace.name,
+      workspaceFolders
+    );
+
+    outputChannel.appendLine(
+      `[Sciorex Bridge] Successfully migrated to port ${actualPort} (was ${oldPort})`
+    );
+    updateStatusBar('connected');
+
+    if (actualPort === DEFAULT_BRIDGE_PORT) {
+      showNotification(`Sciorex Bridge claimed primary port ${DEFAULT_BRIDGE_PORT}`);
+    }
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    outputChannel.appendLine(
+      `[Sciorex Bridge] Port inheritance failed: ${errorMessage}`
+    );
+    // If migration failed, restart on any available port
+    await startServer();
+  }
+}
+
+/**
+ * Start the port inheritance checker
+ */
+function startPortInheritanceChecker(): void {
+  if (portInheritanceInterval) {
+    return; // Already running
+  }
+
+  portInheritanceInterval = setInterval(async () => {
+    await attemptPortInheritance();
+  }, PORT_CHECK_INTERVAL_MS);
+
+  outputChannel.appendLine('[Sciorex Bridge] Port inheritance checker started');
+}
+
+/**
+ * Stop the port inheritance checker
+ */
+function stopPortInheritanceChecker(): void {
+  if (portInheritanceInterval) {
+    clearInterval(portInheritanceInterval);
+    portInheritanceInterval = undefined;
+    outputChannel.appendLine('[Sciorex Bridge] Port inheritance checker stopped');
+  }
 }
 
 /**
