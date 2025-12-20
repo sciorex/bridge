@@ -29,6 +29,7 @@ A Visual Studio Code extension that provides seamless integration between VS Cod
 - **HTTP Bridge Server**: Lightweight local server that exposes VS Code functionality via REST API
 - **File Navigation**: Open files from Sciorex with precise line and column positioning
 - **Explorer Integration**: Reveal files in VS Code's file explorer
+- **Multi-Instance Support**: Run multiple VS Code/Cursor windows with automatic port assignment and instance discovery
 - **Auto-Restart**: Automatic recovery from crashes with configurable retry logic
 - **Status Monitoring**: Real-time connection status in the status bar
 - **Configurable Settings**: Fine-tune server behavior, ports, and notifications
@@ -178,12 +179,181 @@ Reveal a file in the VS Code Explorer.
 }
 ```
 
+#### GET `/registry`
+List all active bridge instances. Useful for discovering which VS Code/Cursor windows are running and their workspace paths.
+
+**Response:**
+```json
+{
+  "success": true,
+  "result": {
+    "bridges": [
+      {
+        "port": 31415,
+        "pid": 12345,
+        "workspace": "my-project",
+        "workspaceFolders": ["/path/to/my-project"],
+        "startedAt": 1703070000000,
+        "host": "127.0.0.1"
+      }
+    ],
+    "total": 1,
+    "currentPort": 31415,
+    "registryPath": "~/.sciorex/bridges.json"
+  }
+}
+```
+
+#### GET `/registry/find?workspace=<path>`
+Find a bridge instance by workspace path.
+
+**Response:**
+```json
+{
+  "success": true,
+  "result": {
+    "found": true,
+    "bridge": {
+      "port": 31415,
+      "pid": 12345,
+      "workspace": "my-project",
+      "workspaceFolders": ["/path/to/my-project"]
+    }
+  }
+}
+```
+
+#### GET `/execute/allowed`
+List all commands that can be executed via the `/execute` endpoint.
+
+**Response:**
+```json
+{
+  "success": true,
+  "result": {
+    "commands": [
+      {
+        "command": "workbench.view.scm",
+        "maxArgs": 0,
+        "description": "Open Source Control (Git) panel"
+      },
+      {
+        "command": "git.viewChanges",
+        "maxArgs": 0,
+        "description": "Open diff view showing all repository changes"
+      }
+    ],
+    "total": 9,
+    "note": "Only these commands can be executed via POST /execute for security reasons"
+  }
+}
+```
+
+#### POST `/execute`
+Execute an allowlisted VS Code command.
+
+**Security Note:** Only commands in the allowlist can be executed. Use `GET /execute/allowed` to see available commands.
+
+**Request:**
+```json
+{
+  "command": "workbench.view.scm",
+  "args": []
+}
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "result": {
+    "command": "workbench.view.scm",
+    "executed": true
+  }
+}
+```
+
+**Error Response (Blocked Command):**
+```json
+{
+  "success": false,
+  "error": "Command 'dangerous.command' is not in the allowlist. Use GET /commands to see available commands."
+}
+```
+
+**Allowed Commands:**
+| Command | Max Args | Description |
+|---------|----------|-------------|
+| `workbench.view.scm` | 0 | Open Source Control (Git) panel |
+| `workbench.view.explorer` | 0 | Open File Explorer panel |
+| `workbench.action.toggleSidebarVisibility` | 0 | Toggle sidebar visibility |
+| `git.viewChanges` | 0 | Open diff view showing all repository changes |
+| `git.openAllChanges` | 0 | Open all git changes in editor tabs |
+| `git.stageAll` | 0 | Stage all changes |
+| `git.unstageAll` | 0 | Unstage all changes |
+| `cursor.openAgentChangesEditor` | 0 | Open Cursor's Agent Changes diff view (Cursor-specific) |
+| `cursor.closeAgentChangesEditor` | 0 | Close Cursor's Agent Changes diff view (Cursor-specific) |
+
+#### POST `/diff`
+Open a diff view comparing two versions of content.
+
+**Request:**
+```json
+{
+  "filePath": "/absolute/path/to/file.ts",
+  "originalContent": "original content here",
+  "modifiedContent": "modified content here",
+  "title": "Optional diff title"
+}
+```
+
+**Response:**
+```json
+{
+  "success": true
+}
+```
+
+### Multi-Instance Support
+
+When multiple VS Code/Cursor windows are open, each instance automatically gets assigned its own port (31415, 31416, etc.). All instances register themselves in a shared registry file at `~/.sciorex/bridges.json`.
+
+External applications can:
+1. Query any bridge's `/registry` endpoint to discover all active instances
+2. Read the registry file directly at `~/.sciorex/bridges.json`
+3. Use `/registry/find?workspace=<path>` to find the bridge for a specific workspace
+
+The registry is automatically cleaned up when instances are closed, killed, or crash.
+
 ### Security
 
+The Sciorex Bridge extension implements multiple security layers to protect your development environment:
+
+#### Network Security
 - The server **only** binds to `127.0.0.1` (localhost), making it inaccessible from the network
 - CORS headers are configured to allow only local origins
 - No authentication is required since the server is local-only
+
+#### Command Execution Security
+- **Allowlist-based filtering**: Only pre-approved commands can be executed via `/execute`
+- **Exact matching**: Commands must match exactly - no pattern matching or wildcards
+- **Argument validation**: Each command has a maximum argument count to prevent injection attacks
+- **Input sanitization**: Commands are validated for null bytes, newlines, and other injection characters
+- **No dynamic construction**: Commands are never constructed from user input
+
+The allowlist prevents execution of dangerous commands that could:
+- Execute arbitrary code
+- Modify security settings
+- Install malicious extensions
+- Access sensitive data
+- Perform destructive operations
+
+To see which commands are allowed, use `GET /execute/allowed` or refer to the **Allowed Commands** table above.
+
+#### File Operations
 - All file operations respect VS Code's workspace permissions
+- File paths are validated and sanitized
+- Operations are limited to VS Code's authorized workspace
 
 ## Troubleshooting
 
