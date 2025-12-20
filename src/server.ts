@@ -154,12 +154,22 @@ export class BridgeServer extends EventEmitter {
         response = await this.handleHealth();
       } else if (req.method === 'GET' && url === '/status') {
         response = await this.handleStatus();
+      } else if (req.method === 'GET' && url.startsWith('/commands')) {
+        // Extract filter from query string: /commands?filter=cursor
+        const urlObj = new URL(url, `http://${this.host}:${this.port}`);
+        const filter = urlObj.searchParams.get('filter') || undefined;
+        response = await this.handleListCommands(filter);
       } else if (req.method === 'POST' && url === '/open') {
         const body = await this.parseBody<OpenFileRequest>(req);
         response = await this.handleOpen(body);
       } else if (req.method === 'POST' && url === '/reveal') {
         const body = await this.parseBody<RevealRequest>(req);
         response = await this.handleReveal(body);
+      } else if (req.method === 'GET' && url === '/execute/allowed') {
+        response = await this.handleListAllowedCommands();
+      } else if (req.method === 'POST' && url === '/execute') {
+        const body = await this.parseBody<{ command: string; args?: unknown[] }>(req);
+        response = await this.handleExecuteCommand(body);
       } else {
         response = { success: false, error: 'Not found' };
         res.writeHead(404);
@@ -233,6 +243,147 @@ export class BridgeServer extends EventEmitter {
         workspaceFolders: vscode.workspace.workspaceFolders?.map((f) => f.uri.fsPath),
       },
     };
+  }
+
+  /**
+   * Handle commands listing endpoint - useful for discovering editor-specific commands
+   */
+  private async handleListCommands(filter?: string): Promise<ApiResponse> {
+    try {
+      const allCommands = await vscode.commands.getCommands(true);
+
+      // Filter commands if a filter is provided
+      const filteredCommands = filter
+        ? allCommands.filter(cmd => cmd.toLowerCase().includes(filter.toLowerCase()))
+        : allCommands;
+
+      // Sort and categorize
+      const categorized = {
+        cursor: filteredCommands.filter(c => c.toLowerCase().includes('cursor') || c.toLowerCase().includes('ai')),
+        diff: filteredCommands.filter(c => c.toLowerCase().includes('diff') || c.toLowerCase().includes('merge')),
+        editor: filteredCommands.filter(c => c.startsWith('editor.')),
+        workbench: filteredCommands.filter(c => c.startsWith('workbench.')),
+        total: filteredCommands.length,
+      };
+
+      return {
+        success: true,
+        result: categorized,
+      };
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      return { success: false, error: errorMessage };
+    }
+  }
+
+  /**
+   * Allowlist of safe commands that can be executed via the API.
+   * This is a security measure to prevent arbitrary command execution.
+   */
+  private readonly ALLOWED_COMMANDS = new Map<string, { maxArgs: number; description: string }>([
+    // Source Control / Git commands
+    ['workbench.view.scm', { maxArgs: 0, description: 'Open Source Control (Git) panel' }],
+    ['git.viewChanges', { maxArgs: 0, description: 'Open diff view showing all repository changes' }],
+    ['git.openAllChanges', { maxArgs: 0, description: 'Open all git changes in editor tabs' }],
+    ['git.stageAll', { maxArgs: 0, description: 'Stage all changes' }],
+    ['git.unstageAll', { maxArgs: 0, description: 'Unstage all changes' }],
+
+    // Workbench commands
+    ['workbench.view.explorer', { maxArgs: 0, description: 'Open File Explorer panel' }],
+    ['workbench.action.toggleSidebarVisibility', { maxArgs: 0, description: 'Toggle sidebar visibility' }],
+
+    // Cursor-specific commands (if available)
+    ['cursor.openAgentChangesEditor', { maxArgs: 0, description: "Open Cursor's Agent Changes diff view (Cursor-specific)" }],
+    ['cursor.closeAgentChangesEditor', { maxArgs: 0, description: "Close Cursor's Agent Changes diff view (Cursor-specific)" }],
+    ['workbench.action.backgroundComposer.openFileDiff', { maxArgs: 1, description: "Open Cursor's background composer diff view (Cursor-specific)" }],
+  ]);
+
+  /**
+   * Handle listing allowed commands endpoint
+   */
+  private async handleListAllowedCommands(): Promise<ApiResponse> {
+    const commands = Array.from(this.ALLOWED_COMMANDS.entries()).map(([command, config]) => ({
+      command,
+      maxArgs: config.maxArgs,
+      description: config.description,
+    }));
+
+    return {
+      success: true,
+      result: {
+        commands,
+        total: commands.length,
+        note: 'Only these commands can be executed via POST /execute for security reasons',
+      },
+    };
+  }
+
+  /**
+   * Validate that a command is safe to execute.
+   */
+  private validateCommand(command: string, args: unknown[]): { valid: boolean; error?: string } {
+    const normalizedCommand = command.trim();
+
+    if (!normalizedCommand || normalizedCommand !== command) {
+      return { valid: false, error: 'Command contains invalid whitespace' };
+    }
+
+    if (/[\x00\n\r\t]/.test(normalizedCommand)) {
+      return { valid: false, error: 'Command contains invalid characters' };
+    }
+
+    const allowedCommand = this.ALLOWED_COMMANDS.get(normalizedCommand);
+    if (!allowedCommand) {
+      return {
+        valid: false,
+        error: `Command '${normalizedCommand}' is not in the allowlist. Use GET /execute/allowed to see available commands.`
+      };
+    }
+
+    if (args.length > allowedCommand.maxArgs) {
+      return {
+        valid: false,
+        error: `Command '${normalizedCommand}' accepts at most ${allowedCommand.maxArgs} arguments, got ${args.length}`
+      };
+    }
+
+    if (!Array.isArray(args)) {
+      return { valid: false, error: 'Arguments must be an array' };
+    }
+
+    return { valid: true };
+  }
+
+  /**
+   * Handle execute command endpoint - execute only allowlisted VS Code/Cursor commands
+   */
+  private async handleExecuteCommand(request: { command: string; args?: unknown[] }): Promise<ApiResponse> {
+    try {
+      const { command, args = [] } = request;
+
+      const validation = this.validateCommand(command, args);
+      if (!validation.valid) {
+        this.log(`Command validation failed: ${validation.error}`);
+        return { success: false, error: validation.error };
+      }
+
+      this.log(`Executing allowlisted command: ${command} with args: ${JSON.stringify(args)}`);
+
+      const result = await vscode.commands.executeCommand(command, ...args);
+
+      return {
+        success: true,
+        result: {
+          command,
+          executed: true,
+          returnValue: result !== undefined ? String(result) : undefined,
+        },
+      };
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      this.log(`Failed to execute command: ${errorMessage}`);
+      return { success: false, error: errorMessage };
+    }
   }
 
   /**
