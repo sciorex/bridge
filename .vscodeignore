@@ -62,3 +62,12 @@ coverage/**
 tmp/**
 temp/**
 *.tmp
+
+# Build output
+dist/**
+!dist/extension.js
+out/**
+
+# Sciorex APP
+.sciorex
+.tickets
