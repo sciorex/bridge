@@ -547,12 +547,29 @@ export class BridgeServer extends EventEmitter {
       // Note: On Windows, OS may restrict focus stealing - the Electron app can help with this
       await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
 
+      // Get window info for the Electron app to use for focusing
+      // Note: process.pid is the extension host process, not the main VS Code window
+      // The Electron app should search by window title instead
+      const activeEditor = vscode.window.activeTextEditor;
+      const fileName = activeEditor?.document.fileName
+        ? activeEditor.document.fileName.split(/[/\\]/).pop()
+        : undefined;
+
+      // Build a window title that matches VS Code's actual title format
+      const workspaceName = vscode.workspace.name;
+      const windowTitle = fileName && workspaceName
+        ? `${fileName} - ${workspaceName}`
+        : workspaceName || 'Visual Studio Code';
+
+      this.log(`Returning window info - title hint: "${windowTitle}", extensionHostPid: ${process.pid}`);
+
       return {
         success: true,
         result: {
           uri: uri.toString(),
           pid: process.pid,
-          windowTitle: vscode.workspace.name || 'Visual Studio Code',
+          windowTitle: windowTitle,
+          workspaceName: workspaceName,
         },
       };
     } catch (error) {
