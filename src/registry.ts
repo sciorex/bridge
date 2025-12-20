@@ -26,10 +26,6 @@ export class BridgeRegistryManager {
     BridgeRegistryManager.REGISTRY_DIR,
     'bridges.json'
   );
-  private static readonly LOCK_FILE = path.join(
-    BridgeRegistryManager.REGISTRY_DIR,
-    'bridges.lock'
-  );
 
   private registeredPort: number | null = null;
   private cleanupHandlersInstalled = false;
@@ -39,51 +35,12 @@ export class BridgeRegistryManager {
    * Ensure the registry directory exists
    */
   private ensureRegistryDir(): void {
-    if (!fs.existsSync(BridgeRegistryManager.REGISTRY_DIR)) {
-      fs.mkdirSync(BridgeRegistryManager.REGISTRY_DIR, { recursive: true });
-    }
-  }
-
-  /**
-   * Simple file locking to prevent race conditions between instances
-   */
-  private async acquireLock(timeout = 5000): Promise<boolean> {
-    const start = Date.now();
-    while (Date.now() - start < timeout) {
-      try {
-        // Use exclusive flag - fails if file exists
-        fs.writeFileSync(BridgeRegistryManager.LOCK_FILE, String(process.pid), {
-          flag: 'wx',
-        });
-        return true;
-      } catch {
-        // Lock exists, check if it's stale (older than 10 seconds)
-        try {
-          const stat = fs.statSync(BridgeRegistryManager.LOCK_FILE);
-          if (Date.now() - stat.mtimeMs > 10000) {
-            // Stale lock, remove it
-            fs.unlinkSync(BridgeRegistryManager.LOCK_FILE);
-            continue;
-          }
-        } catch {
-          // Lock file disappeared, retry
-          continue;
-        }
-        // Wait a bit before retrying
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-    }
-    return false;
-  }
-
-  /**
-   * Release the file lock
-   */
-  private releaseLock(): void {
     try {
-      fs.unlinkSync(BridgeRegistryManager.LOCK_FILE);
+      if (!fs.existsSync(BridgeRegistryManager.REGISTRY_DIR)) {
+        fs.mkdirSync(BridgeRegistryManager.REGISTRY_DIR, { recursive: true });
+      }
     } catch {
-      // Ignore - lock may already be released
+      // Directory might already exist from another instance
     }
   }
 
@@ -111,11 +68,15 @@ export class BridgeRegistryManager {
    */
   private writeRegistry(registry: BridgeRegistry): void {
     this.ensureRegistryDir();
-    fs.writeFileSync(
-      BridgeRegistryManager.REGISTRY_FILE,
-      JSON.stringify(registry, null, 2),
-      'utf-8'
-    );
+    try {
+      fs.writeFileSync(
+        BridgeRegistryManager.REGISTRY_FILE,
+        JSON.stringify(registry, null, 2),
+        'utf-8'
+      );
+    } catch {
+      // Best effort - another instance might be writing
+    }
   }
 
   /**
@@ -134,12 +95,7 @@ export class BridgeRegistryManager {
   /**
    * Clean up stale entries (processes that no longer exist)
    */
-  async cleanupStaleEntries(): Promise<number> {
-    const locked = await this.acquireLock();
-    if (!locked) {
-      return 0;
-    }
-
+  cleanupStaleEntries(): number {
     try {
       const registry = this.readRegistry();
       let cleanedCount = 0;
@@ -156,27 +112,22 @@ export class BridgeRegistryManager {
       }
 
       return cleanedCount;
-    } finally {
-      this.releaseLock();
+    } catch {
+      return 0;
     }
   }
 
   /**
    * Register this bridge instance in the registry
    */
-  async register(
+  register(
     port: number,
     host: string,
     workspace: string | undefined,
     workspaceFolders: string[]
-  ): Promise<void> {
+  ): void {
     // Clean up stale entries first
-    await this.cleanupStaleEntries();
-
-    const locked = await this.acquireLock();
-    if (!locked) {
-      throw new Error('Failed to acquire registry lock');
-    }
+    this.cleanupStaleEntries();
 
     try {
       const registry = this.readRegistry();
@@ -197,8 +148,8 @@ export class BridgeRegistryManager {
       if (!this.cleanupHandlersInstalled) {
         this.installCleanupHandlers();
       }
-    } finally {
-      this.releaseLock();
+    } catch {
+      // Best effort registration
     }
   }
 
@@ -213,47 +164,11 @@ export class BridgeRegistryManager {
     this.isCleaningUp = true;
 
     try {
-      // Use sync operations for cleanup - async might not complete during exit
-      this.ensureRegistryDir();
-
-      // Simple sync lock for cleanup
-      let lockAcquired = false;
-      for (let i = 0; i < 50; i++) {
-        try {
-          fs.writeFileSync(BridgeRegistryManager.LOCK_FILE, String(process.pid), {
-            flag: 'wx',
-          });
-          lockAcquired = true;
-          break;
-        } catch {
-          // Try to remove stale lock
-          try {
-            const stat = fs.statSync(BridgeRegistryManager.LOCK_FILE);
-            if (Date.now() - stat.mtimeMs > 10000) {
-              fs.unlinkSync(BridgeRegistryManager.LOCK_FILE);
-            }
-          } catch {
-            // Ignore
-          }
-          // Busy wait (we're in cleanup, can't use setTimeout)
-          const start = Date.now();
-          while (Date.now() - start < 10) {
-            // Spin
-          }
-        }
-      }
-
-      if (lockAcquired) {
-        try {
-          const registry = this.readRegistry();
-          delete registry[String(this.registeredPort)];
-          this.writeRegistry(registry);
-        } finally {
-          this.releaseLock();
-        }
-      }
+      const registry = this.readRegistry();
+      delete registry[String(this.registeredPort)];
+      this.writeRegistry(registry);
     } catch {
-      // Best effort cleanup - don't throw during exit
+      // Best effort cleanup
     } finally {
       this.registeredPort = null;
       this.isCleaningUp = false;
@@ -319,18 +234,16 @@ export class BridgeRegistryManager {
   /**
    * Get all active bridge instances
    */
-  async getAllBridges(): Promise<BridgeEntry[]> {
-    // Clean stale entries first
-    await this.cleanupStaleEntries();
-    const registry = this.readRegistry();
-    return Object.values(registry);
+  getAllBridges(): BridgeEntry[] {
+    this.cleanupStaleEntries();
+    return Object.values(this.readRegistry());
   }
 
   /**
    * Find a bridge by workspace path
    */
-  async findByWorkspace(workspacePath: string): Promise<BridgeEntry | null> {
-    const bridges = await this.getAllBridges();
+  findByWorkspace(workspacePath: string): BridgeEntry | null {
+    const bridges = this.getAllBridges();
     const normalizedPath = workspacePath.replace(/\\/g, '/').toLowerCase();
 
     for (const bridge of bridges) {

@@ -624,7 +624,7 @@ export class BridgeServer extends EventEmitter {
     }
 
     try {
-      const bridges = await this.registryManager.getAllBridges();
+      const bridges = this.registryManager.getAllBridges();
       return {
         success: true,
         result: {
@@ -654,7 +654,7 @@ export class BridgeServer extends EventEmitter {
     }
 
     try {
-      const bridge = await this.registryManager.findByWorkspace(workspace);
+      const bridge = this.registryManager.findByWorkspace(workspace);
       if (bridge) {
         return {
           success: true,

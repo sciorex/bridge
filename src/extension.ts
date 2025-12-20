@@ -119,7 +119,7 @@ async function startServer(): Promise<void> {
 
     // Register in the shared registry
     const workspaceFolders = vscode.workspace.workspaceFolders?.map((f) => f.uri.fsPath) || [];
-    await registryManager.register(
+    registryManager.register(
       actualPort,
       config.host,
       vscode.workspace.name,
