@@ -35,12 +35,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CORS headers configured for local origins only
 - All file operations respect VS Code workspace permissions
 
+## [0.2.0] - 2025-12-20
+
+### Added
+- **Multi-Instance Support**: Run multiple VS Code/Cursor windows with automatic port assignment
+  - Shared registry file at `~/.sciorex/bridges.json` tracks all active instances
+  - `GET /registry` endpoint lists all active bridge instances
+  - `GET /registry/find?workspace=path` finds bridge by workspace path
+  - Automatic cleanup on extension deactivate, process signals, and crashes
+  - Stale entry detection removes dead PIDs on startup
+- **Command Discovery**: `GET /commands` endpoint to list available VS Code commands
+  - Optional filtering via query parameter: `/commands?filter=cursor`
+  - Returns categorized commands (cursor, diff, editor, workbench)
+- **Secure Command Execution**: Execute allowlisted VS Code commands via API
+  - `GET /execute/allowed` lists commands that can be executed
+  - `POST /execute` executes allowlisted commands with validation
+  - Strict allowlist with argument validation and input sanitization
+- **Diff View Endpoint**: `POST /diff` with multiple modes
+  - Virtual diff: compare content strings
+  - File diff: compare two files
+  - Cursor composer diff: use Cursor's native diff view
+- **Improved Window Focusing**: Enhanced `/open` response with accurate window title
+  - Returns filename and workspace name for better window identification
+
+### Changed
+- Updated `.vscodeignore` to sync with `.gitignore` patterns
+
 ## [Unreleased]
 
 ### Planned Features
 - VS Code Marketplace publication
 - Workspace settings sync with Sciorex
-- Multi-folder workspace support
 - Enhanced error reporting and diagnostics
 - Performance metrics and monitoring
 - Configuration import/export
