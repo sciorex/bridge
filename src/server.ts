@@ -162,6 +162,16 @@ export class BridgeServer extends EventEmitter {
       } else if (req.method === 'POST' && url === '/open') {
         const body = await this.parseBody<OpenFileRequest>(req);
         response = await this.handleOpen(body);
+      } else if (req.method === 'POST' && url === '/diff') {
+        const body = await this.parseBody<{
+          filePath?: string;
+          originalContent?: string;
+          modifiedContent?: string;
+          leftFile?: string;
+          rightFile?: string;
+          title?: string;
+        }>(req);
+        response = await this.handleDiff(body);
       } else if (req.method === 'POST' && url === '/reveal') {
         const body = await this.parseBody<RevealRequest>(req);
         response = await this.handleReveal(body);
@@ -272,6 +282,100 @@ export class BridgeServer extends EventEmitter {
       };
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
+      return { success: false, error: errorMessage };
+    }
+  }
+
+  /**
+   * Handle diff endpoint - open a diff view between original and modified content
+   * Supports multiple modes:
+   * - Virtual diff: pass originalContent and modifiedContent
+   * - File diff: pass leftFile and rightFile paths
+   * - Cursor composer diff: pass filePath, from, to (uses Cursor's native diff if available)
+   */
+  private async handleDiff(request: {
+    filePath?: string;
+    originalContent?: string;
+    modifiedContent?: string;
+    leftFile?: string;
+    rightFile?: string;
+    title?: string;
+    from?: string;
+    to?: string;
+    useCursorDiff?: boolean;
+  }): Promise<ApiResponse> {
+    try {
+      const { filePath, originalContent, modifiedContent, leftFile, rightFile, title, from, to, useCursorDiff } = request;
+
+      // Mode 1: Try Cursor's native diff (backgroundComposer)
+      if (useCursorDiff && filePath && (from !== undefined || to !== undefined)) {
+        this.log(`Trying Cursor native diff for: ${filePath}`);
+        try {
+          await vscode.commands.executeCommand('workbench.action.backgroundComposer.openFileDiff', {
+            path: filePath,
+            from: from || '',
+            to: to || '',
+          });
+          return {
+            success: true,
+            result: { opened: true, mode: 'cursor-composer', filePath },
+          };
+        } catch (cursorError) {
+          this.log(`Cursor diff failed, falling back to vscode.diff: ${cursorError}`);
+        }
+      }
+
+      // Mode 2: Diff two existing files
+      if (leftFile && rightFile) {
+        const leftUri = vscode.Uri.file(leftFile);
+        const rightUri = vscode.Uri.file(rightFile);
+        const diffTitle = title || `Diff: ${leftFile.split(/[/\\]/).pop()} ↔ ${rightFile.split(/[/\\]/).pop()}`;
+
+        await vscode.commands.executeCommand('vscode.diff', leftUri, rightUri, diffTitle);
+
+        return {
+          success: true,
+          result: { opened: true, mode: 'file-diff', title: diffTitle },
+        };
+      }
+
+      // Mode 3: Virtual diff with content strings
+      if (filePath && originalContent !== undefined && modifiedContent !== undefined) {
+        const originalUri = vscode.Uri.parse(`sciorex-diff-original:${filePath}`);
+        const modifiedUri = vscode.Uri.parse(`sciorex-diff-modified:${filePath}`);
+
+        const originalProvider = new (class implements vscode.TextDocumentContentProvider {
+          provideTextDocumentContent(): string {
+            return originalContent;
+          }
+        })();
+        const modifiedProvider = new (class implements vscode.TextDocumentContentProvider {
+          provideTextDocumentContent(): string {
+            return modifiedContent;
+          }
+        })();
+
+        const disposable1 = vscode.workspace.registerTextDocumentContentProvider('sciorex-diff-original', originalProvider);
+        const disposable2 = vscode.workspace.registerTextDocumentContentProvider('sciorex-diff-modified', modifiedProvider);
+
+        const diffTitle = title || `Diff: ${filePath.split(/[/\\]/).pop()}`;
+        await vscode.commands.executeCommand('vscode.diff', originalUri, modifiedUri, diffTitle);
+
+        setTimeout(() => {
+          disposable1.dispose();
+          disposable2.dispose();
+        }, 60000);
+
+        return {
+          success: true,
+          result: { opened: true, mode: 'virtual-diff', title: diffTitle },
+        };
+      }
+
+      return { success: false, error: 'Invalid arguments. Provide either: (leftFile, rightFile), (filePath, originalContent, modifiedContent), or (filePath, from, to, useCursorDiff)' };
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      this.log(`Failed to open diff: ${errorMessage}`);
       return { success: false, error: errorMessage };
     }
   }
