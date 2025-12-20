@@ -2,7 +2,7 @@
   "name": "sciorex-bridge",
   "displayName": "Sciorex Bridge",
   "description": "VS Code integration bridge for Sciorex - enables file operations and navigation via HTTP API",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "sciorex",
   "author": {
     "name": "Sciorex Team"
@@ -109,7 +109,7 @@
   "scripts": {
     "build": "node esbuild.config.js",
     "watch": "node esbuild.config.js --watch",
-    "package": "npx @vscode/vsce package --no-dependencies -o ../../resources/extensions/sciorex-bridge.vsix"
+    "package": "npx @vscode/vsce package --no-dependencies -o ./dist/sciorex-bridge.vsix"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

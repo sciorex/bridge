@@ -37,3 +37,7 @@ temp/
 .idea/
 *.sublime-*
 *.iml
+
+# Sciorex APP
+.Sciorex
+.tickets
