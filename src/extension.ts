@@ -1,11 +1,13 @@
 import * as vscode from 'vscode';
 import { BridgeServer } from './server';
+import { BridgeRegistryManager } from './registry';
 
 let bridgeServer: BridgeServer | undefined;
 let outputChannel: vscode.OutputChannel;
 let statusBarItem: vscode.StatusBarItem;
 let restartAttempts = 0;
 let restartTimeout: NodeJS.Timeout | undefined;
+let registryManager: BridgeRegistryManager | undefined;
 
 /**
  * Configuration interface for Sciorex Bridge settings
@@ -100,7 +102,12 @@ async function startServer(): Promise<void> {
   outputChannel.appendLine('[Sciorex Bridge] Starting server...');
 
   try {
-    bridgeServer = new BridgeServer(config.port, config.host, outputChannel);
+    // Initialize registry manager if not already done
+    if (!registryManager) {
+      registryManager = new BridgeRegistryManager();
+    }
+
+    bridgeServer = new BridgeServer(config.port, config.host, outputChannel, registryManager);
 
     // Set up crash/error handler
     bridgeServer.on('error', (error) => {
@@ -110,7 +117,17 @@ async function startServer(): Promise<void> {
     const actualPort = await bridgeServer.start();
     restartAttempts = 0; // Reset restart counter on successful start
 
+    // Register in the shared registry
+    const workspaceFolders = vscode.workspace.workspaceFolders?.map((f) => f.uri.fsPath) || [];
+    await registryManager.register(
+      actualPort,
+      config.host,
+      vscode.workspace.name,
+      workspaceFolders
+    );
+
     outputChannel.appendLine(`[Sciorex Bridge] Server started on port ${actualPort}`);
+    outputChannel.appendLine(`[Sciorex Bridge] Registered in shared registry`);
     updateStatusBar('connected');
 
     showNotification(`Sciorex Bridge active on port ${actualPort}`);
@@ -129,6 +146,12 @@ function stopServer(): void {
   if (restartTimeout) {
     clearTimeout(restartTimeout);
     restartTimeout = undefined;
+  }
+
+  // Unregister from the shared registry first
+  if (registryManager) {
+    registryManager.unregister();
+    outputChannel.appendLine('[Sciorex Bridge] Unregistered from shared registry');
   }
 
   if (bridgeServer) {

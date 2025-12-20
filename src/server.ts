@@ -1,6 +1,7 @@
 import * as http from 'http';
 import * as vscode from 'vscode';
 import { EventEmitter } from 'events';
+import { BridgeRegistryManager } from './registry';
 
 export interface OpenFileRequest {
   filePath: string;
@@ -33,18 +34,26 @@ export class BridgeServer extends EventEmitter {
   private host: string;
   private outputChannel: vscode.OutputChannel;
   private startTime: number = 0;
+  private registryManager: BridgeRegistryManager | undefined;
 
   /**
    * Create a new BridgeServer instance
    * @param port - Port number to listen on
    * @param host - Host address to bind to (default: 127.0.0.1)
    * @param outputChannel - VS Code output channel for logging
+   * @param registryManager - Optional registry manager for multi-instance support
    */
-  constructor(port: number, host: string, outputChannel: vscode.OutputChannel) {
+  constructor(
+    port: number,
+    host: string,
+    outputChannel: vscode.OutputChannel,
+    registryManager?: BridgeRegistryManager
+  ) {
     super();
     this.port = port;
     this.host = host;
     this.outputChannel = outputChannel;
+    this.registryManager = registryManager;
   }
 
   /**
@@ -180,6 +189,12 @@ export class BridgeServer extends EventEmitter {
       } else if (req.method === 'POST' && url === '/execute') {
         const body = await this.parseBody<{ command: string; args?: unknown[] }>(req);
         response = await this.handleExecuteCommand(body);
+      } else if (req.method === 'GET' && url === '/registry') {
+        response = await this.handleGetRegistry();
+      } else if (req.method === 'GET' && url.startsWith('/registry/find')) {
+        const urlObj = new URL(url, `http://${this.host}:${this.port}`);
+        const workspace = urlObj.searchParams.get('workspace');
+        response = await this.handleFindByWorkspace(workspace);
       } else {
         response = { success: false, error: 'Not found' };
         res.writeHead(404);
@@ -596,6 +611,64 @@ export class BridgeServer extends EventEmitter {
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       this.log(`Failed to reveal file: ${errorMessage}`);
+      return { success: false, error: errorMessage };
+    }
+  }
+
+  /**
+   * Handle registry endpoint - returns all active bridge instances
+   */
+  private async handleGetRegistry(): Promise<ApiResponse> {
+    if (!this.registryManager) {
+      return { success: false, error: 'Registry manager not available' };
+    }
+
+    try {
+      const bridges = await this.registryManager.getAllBridges();
+      return {
+        success: true,
+        result: {
+          bridges,
+          registryPath: BridgeRegistryManager.getRegistryPath(),
+          total: bridges.length,
+          currentPort: this.port,
+        },
+      };
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      this.log(`Failed to get registry: ${errorMessage}`);
+      return { success: false, error: errorMessage };
+    }
+  }
+
+  /**
+   * Handle find by workspace endpoint
+   */
+  private async handleFindByWorkspace(workspace: string | null): Promise<ApiResponse> {
+    if (!workspace) {
+      return { success: false, error: 'workspace query parameter is required' };
+    }
+
+    if (!this.registryManager) {
+      return { success: false, error: 'Registry manager not available' };
+    }
+
+    try {
+      const bridge = await this.registryManager.findByWorkspace(workspace);
+      if (bridge) {
+        return {
+          success: true,
+          result: { found: true, bridge },
+        };
+      } else {
+        return {
+          success: true,
+          result: { found: false, message: `No bridge found for workspace: ${workspace}` },
+        };
+      }
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      this.log(`Failed to find bridge by workspace: ${errorMessage}`);
       return { success: false, error: errorMessage };
     }
   }
