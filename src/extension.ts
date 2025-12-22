@@ -15,6 +15,18 @@ const DEFAULT_BRIDGE_PORT = 31415;
 const PORT_CHECK_INTERVAL_MS = 15000; // Check every 15 seconds
 
 /**
+ * Get app information for registry
+ */
+function getAppInfo(): { appName: string; appVersion: string; extensionVersion: string | undefined } {
+  const ext = vscode.extensions.getExtension('sciorex.sciorex-bridge');
+  return {
+    appName: vscode.env.appName,
+    appVersion: vscode.version,
+    extensionVersion: ext?.packageJSON?.version,
+  };
+}
+
+/**
  * Configuration interface for Sciorex Bridge settings
  */
 interface BridgeConfig {
@@ -124,14 +136,18 @@ async function startServer(): Promise<void> {
 
     // Register in the shared registry
     const workspaceFolders = vscode.workspace.workspaceFolders?.map((f) => f.uri.fsPath) || [];
+    const appInfo = getAppInfo();
     registryManager.register(
       actualPort,
       config.host,
       vscode.workspace.name,
-      workspaceFolders
+      workspaceFolders,
+      appInfo.appName,
+      appInfo.appVersion,
+      appInfo.extensionVersion
     );
 
-    outputChannel.appendLine(`[Sciorex Bridge] Server started on port ${actualPort}`);
+    outputChannel.appendLine(`[Sciorex Bridge] Server started on port ${actualPort} (${appInfo.appName})`);
     outputChannel.appendLine(`[Sciorex Bridge] Registered in shared registry`);
     updateStatusBar('connected');
 
@@ -315,15 +331,19 @@ async function attemptPortInheritance(): Promise<void> {
 
     // Register in the shared registry
     const workspaceFolders = vscode.workspace.workspaceFolders?.map((f) => f.uri.fsPath) || [];
+    const appInfo = getAppInfo();
     registryManager.register(
       actualPort,
       config.host,
       vscode.workspace.name,
-      workspaceFolders
+      workspaceFolders,
+      appInfo.appName,
+      appInfo.appVersion,
+      appInfo.extensionVersion
     );
 
     outputChannel.appendLine(
-      `[Sciorex Bridge] Successfully migrated to port ${actualPort} (was ${oldPort})`
+      `[Sciorex Bridge] Successfully migrated to port ${actualPort} (was ${oldPort}, ${appInfo.appName})`
     );
     updateStatusBar('connected');
 

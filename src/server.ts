@@ -236,6 +236,7 @@ export class BridgeServer extends EventEmitter {
    * Handle health check endpoint
    */
   private async handleHealth(): Promise<ApiResponse> {
+    const ext = vscode.extensions.getExtension('sciorex.sciorex-bridge');
     return {
       success: true,
       result: {
@@ -243,7 +244,9 @@ export class BridgeServer extends EventEmitter {
         uptime: this.getUptime(),
         port: this.port,
         host: this.host,
-        version: vscode.version,
+        appName: vscode.env.appName, // e.g., "Visual Studio Code", "Cursor", "Windsurf"
+        appVersion: vscode.version, // Editor version (e.g., "1.104.0")
+        extensionVersion: ext?.packageJSON?.version, // Bridge extension version (e.g., "0.2.3")
       },
     };
   }
@@ -257,12 +260,16 @@ export class BridgeServer extends EventEmitter {
       .map((e) => e.document.uri.fsPath)
       .filter((p) => p && !p.startsWith('untitled:'));
 
+    const ext = vscode.extensions.getExtension('sciorex.sciorex-bridge');
     return {
       success: true,
       result: {
         active: true,
         port: this.port,
         host: this.host,
+        appName: vscode.env.appName, // e.g., "Visual Studio Code", "Cursor", "Windsurf"
+        appVersion: vscode.version, // Editor version
+        extensionVersion: ext?.packageJSON?.version, // Bridge extension version
         openFiles,
         workspaceName: vscode.workspace.name,
         workspaceFolders: vscode.workspace.workspaceFolders?.map((f) => f.uri.fsPath),

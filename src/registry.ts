@@ -9,6 +9,9 @@ export interface BridgeEntry {
   workspaceFolders: string[];
   startedAt: number;
   host: string;
+  appName?: string; // e.g., "Visual Studio Code", "Cursor", "Windsurf", "Antigravity"
+  appVersion?: string; // Editor version (e.g., "1.104.0")
+  extensionVersion?: string; // Bridge extension version (e.g., "0.2.3")
 }
 
 export interface BridgeRegistry {
@@ -124,7 +127,10 @@ export class BridgeRegistryManager {
     port: number,
     host: string,
     workspace: string | undefined,
-    workspaceFolders: string[]
+    workspaceFolders: string[],
+    appName?: string,
+    appVersion?: string,
+    extensionVersion?: string
   ): void {
     // Clean up stale entries first
     this.cleanupStaleEntries();
@@ -139,6 +145,9 @@ export class BridgeRegistryManager {
         workspaceFolders,
         startedAt: Date.now(),
         host,
+        appName,
+        appVersion,
+        extensionVersion,
       };
 
       this.writeRegistry(registry);
