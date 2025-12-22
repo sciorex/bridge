@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/sciorex/bridge"><img src="https://img.shields.io/badge/version-0.1.0-blue.svg" alt="Version"></a>
+  <a href="https://github.com/sciorex/bridge/releases"><img src="https://img.shields.io/github/v/release/sciorex/bridge?color=blue" alt="Version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="License"></a>
   <a href="https://code.visualstudio.com/"><img src="https://img.shields.io/badge/VS%20Code-1.85.0+-blue.svg" alt="VS Code"></a>
 </p>
@@ -17,7 +17,9 @@
 <p align="center">
   <a href="https://sciorex.com">Website</a> •
   <a href="https://docs.sciorex.com">Documentation</a> •
-  <a href="https://github.com/sciorex/bridge/issues">Report Issue</a>
+  <a href="https://github.com/sciorex/bridge/issues">Report Issue</a> •
+  <a href="https://twitter.com/sciorex">Twitter</a> •
+  <a href="https://discord.gg/zSjPjA5j">Discord</a>
 </p>
 
 ---
@@ -448,6 +450,8 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 - **Issues**: [GitHub Issues](https://github.com/sciorex/bridge/issues)
 - **Documentation**: [Sciorex Documentation](https://docs.sciorex.com)
 - **Website**: [sciorex.com](https://sciorex.com)
+- **Twitter**: [@sciorex](https://twitter.com/sciorex)
+- **Discord**: [discord.gg/zSjPjA5j](https://discord.gg/zSjPjA5j)
 
 ## Changelog
 
