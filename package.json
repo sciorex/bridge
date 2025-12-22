@@ -2,7 +2,7 @@
   "name": "sciorex-bridge",
   "displayName": "Sciorex Bridge",
   "description": "VS Code integration bridge for Sciorex - enables file operations and navigation via HTTP API",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "publisher": "sciorex",
   "author": {
     "name": "Sciorex Team"
