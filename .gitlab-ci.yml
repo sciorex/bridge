@@ -1,0 +1,30 @@
+image: node:20
+
+stages:
+  - build
+  - release
+
+build:
+  stage: build
+  script:
+    - npm ci
+    - npm run package
+  artifacts:
+    paths:
+      - dist/*.vsix
+    expire_in: 1 week
+
+release:
+  stage: release
+  only:
+    - tags
+  script:
+    - npm ci
+    - npm run package
+    - |
+      VERSION=${CI_COMMIT_TAG#v}
+      echo "Creating release for version $VERSION"
+      echo "VSIX file: dist/sciorex-bridge.vsix"
+  artifacts:
+    paths:
+      - dist/*.vsix
